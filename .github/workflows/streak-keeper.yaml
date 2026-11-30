@@ -3,27 +3,10 @@ run-name: 'Keep Duolingo Streak'
 
 on:
   schedule:
-    # Slot 1: Morning 06:40 AM (PDT: 13:40 UTC, PST: 14:40 UTC)
-    - cron: '40 13 * * *'
-    - cron: '40 14 * * *'
-    # Slot 2: Afternoon 05:00 PM (PDT: 00:00 UTC, PST: 01:00 UTC)
-    - cron: '0 0 * * *'
-    - cron: '0 1 * * *'
-    # Slot 3: Evening 08:15 PM (PDT: 03:15 UTC, PST: 04:15 UTC)
-    - cron: '15 3 * * *'
-    - cron: '15 4 * * *'
-    # Hard Limit Cutoff: 09:05 PM (PDT: 04:05 UTC, PST: 05:05 UTC)
-    - cron: '5 4 * * *'
-    - cron: '5 5 * * *'
-    # Safety Net 1: 10:00 PM (PDT: 05:00 UTC, PST: 06:00 UTC)
-    - cron: '0 5 * * *'
-    - cron: '0 6 * * *'
-    # Safety Net 2: 10:30 PM (PDT: 05:30 UTC, PST: 06:30 UTC)
-    - cron: '30 5 * * *'
-    - cron: '30 6 * * *'
-    # Final Emergency Fallback: 11:15 PM (PDT: 06:15 UTC, PST: 07:15 UTC)
-    - cron: '15 6 * * *'
-    - cron: '15 7 * * *'
+    # Run every 20 minutes at off-peak minutes (:07, :27, :47) to avoid GitHub Actions :00/:15/:30 congestion delays
+    - cron: '7,27,47 * * * *'
+    # Extra evening + 9 PM Hard Limit safety net every 20 min offset (:13, :33, :53) from 04:00-07:59 UTC (8 PM-12 AM PST/PDT)
+    - cron: '13,33,53 4,5,6,7 * * *'
   workflow_dispatch:
     inputs:
       mode:

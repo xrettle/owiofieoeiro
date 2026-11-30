@@ -725,5 +725,49 @@ assert.strictEqual(typeof claimBatch, 'function');
     assert.ok(failedResult.message.includes('401') || failedResult.message.includes('authentication'));
 
     console.log('   Duolingo Locker Room Items Catalog & Claimer passed\n');
-    console.log('All 23 test suites passed.\n');
+
+    // 24. Test Random XP Distribution (14-44) and hasPracticedToday false-positive guard
+    console.log('Test 24: Random Lesson XP distribution & hasPracticedToday guard');
+    const { generateRandomLessonXp } = require('./helper.js');
+
+    // Deterministic bucket boundary checks
+    assert.ok(generateRandomLessonXp(0.05) >= 14 && generateRandomLessonXp(0.05) <= 19);
+    assert.ok(generateRandomLessonXp(0.099) >= 14 && generateRandomLessonXp(0.099) <= 19);
+    assert.ok(generateRandomLessonXp(0.10) >= 21 && generateRandomLessonXp(0.10) <= 33);
+    assert.ok(generateRandomLessonXp(0.699) >= 21 && generateRandomLessonXp(0.699) <= 33);
+    assert.ok(generateRandomLessonXp(0.70) >= 34 && generateRandomLessonXp(0.70) <= 38);
+    assert.ok(generateRandomLessonXp(0.899) >= 34 && generateRandomLessonXp(0.899) <= 38);
+    assert.ok(generateRandomLessonXp(0.90) >= 39 && generateRandomLessonXp(0.90) <= 44);
+    assert.ok(generateRandomLessonXp(0.999) >= 39 && generateRandomLessonXp(0.999) <= 44);
+
+    // Statistical distribution check across 10,000 samples
+    let b1 = 0, b2 = 0, b3 = 0, b4 = 0;
+    const samples = 10000;
+    for (let i = 0; i < samples; i++) {
+        const xp = generateRandomLessonXp();
+        assert.ok(xp >= 14 && xp <= 44, `XP out of range [14, 44]: ${xp}`);
+        if (xp < 20) b1++;
+        else if (xp >= 21 && xp <= 33) b2++;
+        else if (xp >= 34 && xp <= 38) b3++;
+        else if (xp >= 39 && xp <= 44) b4++;
+        else assert.fail(`Unexpected XP value: ${xp}`);
+    }
+    assert.ok(b1 / samples > 0.08 && b1 / samples < 0.12, `Bucket 1 (<20) ratio out of bounds: ${b1 / samples}`);
+    assert.ok(b2 / samples > 0.57 && b2 / samples < 0.63, `Bucket 2 (21-33) ratio out of bounds: ${b2 / samples}`);
+    assert.ok(b3 / samples > 0.18 && b3 / samples < 0.22, `Bucket 3 (34-38) ratio out of bounds: ${b3 / samples}`);
+    assert.ok(b4 / samples > 0.08 && b4 / samples < 0.12, `Bucket 4 (39-44) ratio out of bounds: ${b4 / samples}`);
+
+    // False-positive guard: yesterday endDate must NOT be overridden by today's updatedTimestamp
+    assert.strictEqual(
+        hasPracticedToday({
+            streakData: {
+                currentStreak: { endDate: '2026-11-08' },
+                updatedTimestamp: testDate.getTime()
+            }
+        }, todayStr),
+        false
+    );
+    console.log('   Random Lesson XP distribution & hasPracticedToday guard passed\n');
+
+    console.log('All 24 test suites passed.\n');
 })();

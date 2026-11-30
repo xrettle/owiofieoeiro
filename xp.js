@@ -8,6 +8,7 @@ const {
     getCredentials,
     createPracticeSession,
     submitPracticeSession,
+    generateRandomLessonXp,
     parseDateUtc
 } = require('./helper.js');
 
@@ -75,11 +76,12 @@ async function completeLessons(lessonsCount = 1, targetDateStr = '') {
                 ? baseTargetTimestamp + (i * 120)
                 : undefined;
 
-            const rewards = await submitPracticeSession(headers, session, lessonTimestamp);
-            const xpGain = rewards?.xpGain ?? rewards?.xp ?? rewards?.awardedXp ?? 15;
+            const targetXp = generateRandomLessonXp();
+            const rewards = await submitPracticeSession(headers, session, lessonTimestamp, { targetXp });
+            const xpGain = rewards?.xpGain ?? rewards?.xp ?? rewards?.awardedXp ?? targetXp;
             totalXpEarned += (typeof xpGain === 'number' ? xpGain : 0);
 
-            console.log(`   Submitted session data. Earned ${xpGain} XP for lesson ${formattedFraction}.`);
+            console.log(`   Submitted session data (target: ${targetXp} XP). Earned ${xpGain} XP for lesson ${formattedFraction}.`);
             successfulLessons++;
 
             // Wait between lessons to avoid rate limits

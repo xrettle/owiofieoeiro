@@ -197,7 +197,7 @@ function parseDateUtc(dateStr) {
 function hasPracticedToday(userInfo, targetDateStr, timeZone = 'America/Los_Angeles') {
     if (!userInfo) return false;
 
-    // 1. Check streakData.currentStreak.endDate
+    // 1. Check streakData.currentStreak.endDate (authoritative streak date)
     const currentStreak = userInfo.streakData?.currentStreak;
     if (currentStreak && currentStreak.endDate) {
         if (currentStreak.endDate === targetDateStr) {
@@ -205,25 +205,28 @@ function hasPracticedToday(userInfo, targetDateStr, timeZone = 'America/Los_Ange
         }
     }
 
-    // 2. Check streakData.updatedTimestamp
-    const updatedTs = userInfo.streakData?.updatedTimestamp;
-    if (updatedTs) {
-        const ms = updatedTs < 1e11 ? updatedTs * 1000 : updatedTs;
-        const updatedDate = new Date(ms);
-        const updatedLocalStr = getLocalTimeInfo(updatedDate, timeZone).dateStr;
-        if (updatedLocalStr === targetDateStr) {
-            return true;
+    // 2. Check xpGains for an actual XP gain on targetDateStr
+    if (Array.isArray(userInfo.xpGains) && userInfo.xpGains.length > 0) {
+        for (let i = userInfo.xpGains.length - 1; i >= 0; i--) {
+            const gain = userInfo.xpGains[i];
+            if (gain && gain.time && (typeof gain.xp !== 'number' || gain.xp > 0)) {
+                const ms = gain.time < 1e11 ? gain.time * 1000 : gain.time;
+                const gainLocalStr = getLocalTimeInfo(new Date(ms), timeZone).dateStr;
+                if (gainLocalStr === targetDateStr) {
+                    return true;
+                }
+            }
         }
     }
 
-    // 3. Check xpGains
-    if (Array.isArray(userInfo.xpGains) && userInfo.xpGains.length > 0) {
-        const latest = userInfo.xpGains[userInfo.xpGains.length - 1];
-        if (latest && latest.time) {
-            const ms = latest.time < 1e11 ? latest.time * 1000 : latest.time;
-            const gainDate = new Date(ms);
-            const gainLocalStr = getLocalTimeInfo(gainDate, timeZone).dateStr;
-            if (gainLocalStr === targetDateStr) {
+    // 3. Fallback to streakData.updatedTimestamp ONLY when currentStreak.endDate is absent
+    if (!currentStreak?.endDate) {
+        const updatedTs = userInfo.streakData?.updatedTimestamp;
+        if (updatedTs) {
+            const ms = updatedTs < 1e11 ? updatedTs * 1000 : updatedTs;
+            const updatedDate = new Date(ms);
+            const updatedLocalStr = getLocalTimeInfo(updatedDate, timeZone).dateStr;
+            if (updatedLocalStr === targetDateStr) {
                 return true;
             }
         }
@@ -417,14 +420,49 @@ async function createPracticeSession(headers, userLanguages) {
 }
 
 /**
+ * Generates a random integer between min and max (inclusive).
+ */
+function randomInt(min, max, rng = Math.random) {
+    return Math.floor(rng() * (max - min + 1)) + min;
+}
+
+/**
+ * Generates a random lesson XP value between 14 and 44 with weighted buckets:
+ * - 10% chance: less than 20 XP (14 to 19)
+ * - 60% chance: 21 to 33 XP
+ * - 20% chance: 34 to 38 XP
+ * - 10% chance: 39 to 44 XP
+ *
+ * @param {number} [roll] Optional [0, 1) bucket roll for testing
+ * @param {Function} [rng] Optional random generator for value within bucket
+ * @returns {number}
+ */
+function generateRandomLessonXp(roll = Math.random(), rng = Math.random) {
+    if (roll < 0.10) {
+        return randomInt(14, 19, rng);
+    }
+    if (roll < 0.70) {
+        return randomInt(21, 33, rng);
+    }
+    if (roll < 0.90) {
+        return randomInt(34, 38, rng);
+    }
+    return randomInt(39, 44, rng);
+}
+
+/**
  * Submits the completed session payload. Supports an optional custom targetTimestamp
  * to allow backdating lessons.
  */
-async function submitPracticeSession(headers, session, targetTimestamp) {
+async function submitPracticeSession(headers, session, targetTimestamp, options = {}) {
     const endTime = typeof targetTimestamp === 'number'
         ? Math.floor(targetTimestamp)
         : Math.floor(Date.now() / 1000);
-    const startTime = endTime - 65;
+    const durationSec = randomInt(55, 135);
+    const startTime = endTime - durationSec;
+    const targetXp = typeof options.targetXp === 'number'
+        ? options.targetXp
+        : generateRandomLessonXp();
 
     const submissionPayload = {
         ...session,
@@ -432,9 +470,10 @@ async function submitPracticeSession(headers, session, targetTimestamp) {
         startTime,
         endTime,
         failed: false,
-        maxInLessonStreak: 10,
+        maxInLessonStreak: options.maxInLessonStreak ?? randomInt(10, 20),
         shouldLearnThings: true,
-        enableBonusPoints: false,
+        enableBonusPoints: true,
+        xpPromised: targetXp,
     };
 
     const res = await fetch(`https://www.duolingo.com/2017-06-30/sessions/${session.id}`, {
@@ -1036,6 +1075,7 @@ module.exports = {
     getUserLanguages,
     createPracticeSession,
     submitPracticeSession,
+    generateRandomLessonXp,
     LEAGUE_NAMES,
     parseLeaderboardData,
     getLeaderboardStatus,

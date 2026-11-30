@@ -158,33 +158,40 @@ async function executeAndVerifyPractice(localInfo, timeZone, options = {}) {
         console.log(`\nStarting lesson now (${reason})...`);
     }
 
-    // Complete practice lesson
-    await completeLessons(1);
-
-    // Verify with Duolingo that streak is saved
-    console.log(`\nVerifying with Duolingo whether streak has been saved...`);
-    await sleep(2000);
-
+    // Complete practice lesson and verify up to 3 attempts
+    const maxAttempts = 3;
     let verifyUser = null;
     let saved = false;
-    try {
-        verifyUser = await getUserLanguages();
-        saved = hasPracticedToday(verifyUser, localInfo.dateStr, timeZone);
-    } catch (checkErr) {
-        console.warn(`Initial verification check note: ${checkErr.message}`);
-    }
 
-    // If not confirmed on first check, retry lesson completion once more
-    if (!saved) {
-        console.warn(`Streak not confirmed on first check. Retrying lesson completion to guarantee streak preservation...`);
-        await sleep(1500);
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
             await completeLessons(1);
-            await sleep(2000);
+        } catch (lessonErr) {
+            console.warn(`Lesson attempt ${attempt}/${maxAttempts} failed: ${lessonErr.message}`);
+            if (attempt < maxAttempts) {
+                await sleep(2000);
+                continue;
+            }
+            throw lessonErr;
+        }
+
+        console.log(`\nVerifying with Duolingo whether streak has been saved (attempt ${attempt}/${maxAttempts})...`);
+        await sleep(2500);
+
+        try {
             verifyUser = await getUserLanguages();
             saved = hasPracticedToday(verifyUser, localInfo.dateStr, timeZone);
-        } catch (retryErr) {
-            console.warn(`Retry note: ${retryErr.message}`);
+        } catch (checkErr) {
+            console.warn(`Verification check note: ${checkErr.message}`);
+        }
+
+        if (saved) {
+            break;
+        }
+
+        if (attempt < maxAttempts) {
+            console.warn(`Streak not confirmed yet. Retrying lesson completion to guarantee streak preservation...`);
+            await sleep(1500);
         }
     }
 
@@ -342,6 +349,18 @@ const main = async () => {
         console.log(`\nTarget time is ${schedule.targetTimeStr} (${schedule.slot.name} slot).`);
         console.log(`Waiting ${waitMinutes}m ${waitRemainderSec}s before running lesson...`);
         await sleep(decision.delaySec * 1000);
+
+        // Re-check after sleeping in case another runner completed practice in the meantime
+        try {
+            const postWaitUser = await getUserLanguages();
+            if (hasPracticedToday(postWaitUser, localInfo.dateStr, timeZone)) {
+                console.log(`\n[STATUS: ALREADY COMPLETED] Practice was completed while waiting. Current Streak: ${postWaitUser.streak} days.`);
+                process.exit(0);
+            }
+        } catch {
+            // Proceed to run lesson if check fails
+        }
+
         console.log(`\nStarting lesson at target time (${schedule.targetTimeStr})...`);
         await executeAndVerifyPractice(localInfo, timeZone, {
             reason: `Scheduled slot reached (${schedule.targetTimeStr})`
