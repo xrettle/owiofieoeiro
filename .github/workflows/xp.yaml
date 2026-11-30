@@ -1,5 +1,5 @@
-name: 'Duolingo XP Farm'
-run-name: 'Earn Duolingo XP'
+name: '2'
+run-name: 'numero 2'
 
 on:
   workflow_dispatch:

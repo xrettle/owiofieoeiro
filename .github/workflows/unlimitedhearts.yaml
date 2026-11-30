@@ -1,5 +1,5 @@
-name: 'Duolingo Unlimited Hearts'
-run-name: 'Enable Unlimited Hearts'
+name: '3'
+run-name: 'workers.'
 
 on:
   workflow_dispatch:

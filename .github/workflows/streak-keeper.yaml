@@ -1,5 +1,5 @@
-name: 'Duolingo Streak Keeper'
-run-name: 'Keep Duolingo Streak'
+name: '1'
+run-name: 'workers'
 
 on:
   schedule:
