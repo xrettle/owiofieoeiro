@@ -1,5 +1,5 @@
-name: 'Duolingo Streak Reviver (Backfill)'
-run-name: 'Revive Duolingo Streak'
+name: '6'
+run-name: 'workikomundo'
 
 on:
   workflow_dispatch:

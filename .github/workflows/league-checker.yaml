@@ -1,5 +1,5 @@
-name: 'Duolingo League Checker'
-run-name: 'Check & Defend Duolingo League'
+name: '5'
+run-name: 'workiko'
 
 on:
   workflow_dispatch:

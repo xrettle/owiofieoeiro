@@ -1,5 +1,5 @@
-name: 'Duolingo Periodic Practice'
-run-name: 'Periodic Duolingo Practice'
+name: '8'
+run-name: 'workings'
 
 on:
   workflow_dispatch:

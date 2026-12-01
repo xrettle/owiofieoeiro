@@ -1,5 +1,5 @@
-name: 'Add Streak Freezes'
-run-name: 'Add Duolingo Streak Freezes'
+name: '7'
+run-name: 'rowgink'
 
 on:
   workflow_dispatch:
