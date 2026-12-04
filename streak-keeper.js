@@ -60,6 +60,15 @@ const HARD_LIMIT_MINUTE = 0;
 const HARD_LIMIT_TOTAL_SEC = HARD_LIMIT_HOUR * 3600 + HARD_LIMIT_MINUTE * 60; // 75600 seconds (21:00)
 
 /**
+ * Maximum seconds a single runner will wait in WAIT_AND_RUN (5 hours).
+ * GitHub Actions ubuntu-latest jobs allow up to 6 hours (360 min); keeping this at 5 hours
+ * leaves ample headroom for lesson execution, verification, and league checking.
+ */
+const MAX_WAIT_SEC = 5 * 3600; // 18000 seconds (5 hours)
+const RELAY_TARGET_REMAINING_SEC = 4 * 3600; // 4 hours before target
+const MAX_RELAY_WINDOW_SEC = 8 * 3600; // Relay if target is 5-8 hours away
+
+/**
  * 32-bit FNV-1a pseudo-random hash generator for deterministic day schedules
  */
 function pseudoRandom(seed) {
@@ -117,7 +126,8 @@ function decideStreakKeeperAction({
     currentTotalSec,
     schedule,
     currentSlot,
-    hardLimitTotalSec = HARD_LIMIT_TOTAL_SEC
+    hardLimitTotalSec = HARD_LIMIT_TOTAL_SEC,
+    maxWaitSec = MAX_WAIT_SEC
 }) {
     if (alreadyPracticed) {
         return { action: 'ALREADY_COMPLETED' };
@@ -135,10 +145,60 @@ function decideStreakKeeperAction({
     }
     const delaySec = schedule.targetTotalSeconds - currentTotalSec;
     const isTargetSlot = currentSlot && currentSlot.id === schedule.slot.id;
-    if (isTargetSlot || delaySec <= 30 * 60) {
+    if (isTargetSlot || delaySec <= maxWaitSec) {
         return { action: 'WAIT_AND_RUN', delaySec };
     }
     return { action: 'SKIP_TOO_EARLY', delaySec };
+}
+
+/**
+ * Extracts the workflow file name (e.g. "streak-keeper.yaml") from GITHUB_WORKFLOW_REF.
+ */
+function resolveWorkflowId(workflowRef = process.env.GITHUB_WORKFLOW_REF || '') {
+    const match = workflowRef.match(/\/([^/@]+\.ya?ml)(?:@|$)/i);
+    return match ? match[1] : 'streak-keeper.yaml';
+}
+
+/**
+ * Triggers a follow-up workflow_dispatch run via GitHub Actions REST API so that
+ * runs >5 hours out do not depend solely on GitHub's best-effort cron scheduler.
+ */
+async function triggerWorkflowRelay({
+    githubToken,
+    repository,
+    workflowId,
+    ref = 'main',
+    mode = 'random'
+}) {
+    if (!githubToken || !repository || !workflowId) {
+        return { ok: false, message: 'Missing GitHub Actions context for relay dispatch' };
+    }
+
+    try {
+        const url = `https://api.github.com/repos/${repository}/actions/workflows/${encodeURIComponent(workflowId)}/dispatches`;
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                Authorization: `Bearer ${githubToken}`,
+                Accept: 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28',
+                'Content-Type': 'application/json',
+                'User-Agent': 'streak-keeper-relay'
+            },
+            body: JSON.stringify({
+                ref,
+                inputs: { mode }
+            })
+        });
+
+        if (res.status === 204 || res.ok) {
+            return { ok: true, status: res.status };
+        }
+        const body = await res.text().catch(() => '');
+        return { ok: false, status: res.status, message: body || res.statusText };
+    } catch (err) {
+        return { ok: false, message: err.message };
+    }
 }
 
 /**
@@ -378,6 +438,43 @@ const main = async () => {
     console.log(`\n[STATUS: PENDING - NO PRACTICE PERFORMED YET]`);
     console.log(`Today's lesson is scheduled for ${schedule.targetTimeStr} in the ${schedule.slot.name} slot.`);
     console.log(`Current local time (${localInfo.timeStr}) is ${waitMinutes} minutes before the scheduled time.`);
+
+    const githubToken = process.env.GITHUB_TOKEN;
+    const repository = process.env.GITHUB_REPOSITORY;
+    if (decision.delaySec <= MAX_RELAY_WINDOW_SEC && githubToken && repository) {
+        const relaySleepSec = Math.max(0, decision.delaySec - RELAY_TARGET_REMAINING_SEC);
+        const relayMinutes = Math.floor(relaySleepSec / 60);
+        console.log(`Sleeping ${relayMinutes}m before dispatching a follow-up workflow_dispatch relay so the target slot is not missed...`);
+        await sleep(relaySleepSec * 1000);
+
+        try {
+            const postRelayCheck = await getUserLanguages();
+            if (hasPracticedToday(postRelayCheck, localInfo.dateStr, timeZone)) {
+                console.log(`\n[STATUS: ALREADY COMPLETED] Practice was completed during relay wait. Current Streak: ${postRelayCheck.streak} days.`);
+                process.exit(0);
+            }
+        } catch {
+            // Proceed to relay dispatch if check fails
+        }
+
+        const workflowId = resolveWorkflowId();
+        const ref = process.env.GITHUB_REF_NAME || 'main';
+        const relayResult = await triggerWorkflowRelay({
+            githubToken,
+            repository,
+            workflowId,
+            ref,
+            mode: 'random'
+        });
+
+        if (relayResult.ok) {
+            console.log(`Follow-up workflow_dispatch relay queued successfully for ${workflowId}@${ref}.`);
+        } else {
+            console.warn(`Relay dispatch note (${relayResult.status || 'network'}): ${relayResult.message}. A future scheduled runner will execute practice when the slot arrives.`);
+        }
+        process.exit(0);
+    }
+
     console.log(`A future scheduled runner will execute practice when the slot arrives.`);
     process.exit(0);
 };
@@ -394,10 +491,15 @@ module.exports = {
     HARD_LIMIT_HOUR,
     HARD_LIMIT_MINUTE,
     HARD_LIMIT_TOTAL_SEC,
+    MAX_WAIT_SEC,
+    RELAY_TARGET_REMAINING_SEC,
+    MAX_RELAY_WINDOW_SEC,
     pseudoRandom,
     getDaySchedule,
     getCurrentSlot,
     decideStreakKeeperAction,
+    resolveWorkflowId,
+    triggerWorkflowRelay,
     executeAndVerifyPractice,
     main
 };

@@ -3,10 +3,19 @@ run-name: 'workers'
 
 on:
   schedule:
-    # Run every 20 minutes at off-peak minutes (:07, :27, :47) to avoid GitHub Actions :00/:15/:30 congestion delays
-    - cron: '7,27,47 * * * *'
-    # Extra evening + 9 PM Hard Limit safety net every 20 min offset (:13, :33, :53) from 04:00-07:59 UTC (8 PM-12 AM PST/PDT)
-    - cron: '13,33,53 4,5,6,7 * * *'
+    # Targeted off-peak crons (~18 runs/day) so GitHub Actions does not throttle/drop the schedule.
+    # Combined with a 5-hour runner wait window and workflow_dispatch relay, any single trigger
+    # in the 8 hours before the target slot guarantees execution at the exact scheduled time.
+    # Pre-morning catchers (02:19 & 04:19 PST / 03:19 & 05:19 PDT — within 5h of Morning 06:40-07:30)
+    - cron: '19 10,12 * * *'
+    # Morning window & immediate catch-up (05:37, 06:37, 07:37 PST / 06:37, 07:37, 08:37 PDT)
+    - cron: '37 13,14,15 * * *'
+    # Midday catch-up & pre-afternoon (10:23, 13:23, 15:23 PST / 11:23, 14:23, 16:23 PDT)
+    - cron: '23 18,21,23 * * *'
+    # Afternoon & Evening windows (16:11-20:11 PST / 17:11-21:11 PDT)
+    - cron: '11 0,1,2,3,4 * * *'
+    # 9 PM Hard Limit & late-night safety net (21:19-23:49 PST / 22:19-00:49 PDT)
+    - cron: '19,49 5,6,7 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -24,10 +33,18 @@ on:
         default: true
         type: boolean
 
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: streak-keeper
+  cancel-in-progress: false
+
 jobs:
   run-streak-keeper:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 330
 
     steps:
       - name: Checkout repository
@@ -49,3 +66,4 @@ jobs:
           TIMEZONE: ${{ vars.TIMEZONE || 'America/Los_Angeles' }}
           TOKEN: ${{ secrets.TOKEN }}
           USER_ID: ${{ secrets.USER_ID }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

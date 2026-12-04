@@ -521,8 +521,19 @@ assert.deepStrictEqual(
     { action: 'WAIT_AND_RUN', delaySec: 1 }
 );
 
-// Scenario E: Well before target time (e.g. 04:41:54 AM, ~118 minutes before)
-const earlySec = 4 * 3600 + 41 * 60 + 54;
+// Scenario E: Within 5-hour wait window (e.g. 04:41:54 AM, ~118 minutes before)
+const withinWindowSec = 4 * 3600 + 41 * 60 + 54;
+const withinWindowDecision = decideStreakKeeperAction({
+    alreadyPracticed: false,
+    currentTotalSec: withinWindowSec,
+    schedule: mockMorningSchedule,
+    currentSlot: null
+});
+assert.strictEqual(withinWindowDecision.action, 'WAIT_AND_RUN');
+assert.strictEqual(withinWindowDecision.delaySec, 24001 - withinWindowSec);
+
+// Scenario E2: Well before 5-hour wait window (e.g. 00:30:00 AM, > 6 hours before)
+const earlySec = 0 * 3600 + 30 * 60;
 const earlyDecision = decideStreakKeeperAction({
     alreadyPracticed: false,
     currentTotalSec: earlySec,
@@ -562,6 +573,15 @@ const lateNightDecision = decideStreakKeeperAction({
 });
 assert.strictEqual(lateNightDecision.action, 'RUN_IMMEDIATELY_HARD_LIMIT');
 assert.strictEqual(lateNightDecision.isHardLimit, true);
+
+// Scenario I: MAX_WAIT_SEC and resolveWorkflowId exports
+const streakKeeperModule = require('./streak-keeper.js');
+assert.strictEqual(streakKeeperModule.MAX_WAIT_SEC, 5 * 3600);
+assert.strictEqual(
+    streakKeeperModule.resolveWorkflowId('xrettle/owiofieoeiro/.github/workflows/streak-keeper.yaml@refs/heads/main'),
+    'streak-keeper.yaml'
+);
+assert.strictEqual(streakKeeperModule.resolveWorkflowId(''), 'streak-keeper.yaml');
 
 console.log('   decideStreakKeeperAction passed\n');
 
